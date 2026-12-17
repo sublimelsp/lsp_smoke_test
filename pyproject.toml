@@ -11,7 +11,7 @@ dev = [
   "pyyaml==6.0.5",
   "ruff==0.17.7",
   "sublime-text-stubs==4200.2",
-  "types-pyyaml==6.0.12.20261206",
+  "types-pyyaml==6.0.12.20261217",
 ]
 
 [tool.pyright]
