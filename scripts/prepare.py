@@ -2,8 +2,8 @@
 Resolve the action's inputs, validate the smoke.yaml files and prepare the fixtures.
 
 Runs on the GitHub runner before Sublime Text is installed, so that configuration mistakes fail the job right away.
-Writes the `package`, `lsp-package` and `package-path` step outputs, and `lsp-smoke-config.json` and
-`lsp-smoke-fixtures` in the runner's temporary directory for install_harness.py.
+Writes the `package`, `lsp-package` and `package-path` step outputs, Package Control's settings, and
+`lsp-smoke-config.json` and `lsp-smoke-fixtures` in the runner's temporary directory for install_harness.py.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import NoReturn
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -20,6 +21,21 @@ import venv
 
 PYYAML_VERSION = '6.0.3'
 SCRIPTS_DIR = Path(__file__).parent
+PACKAGE_CONTROL_SETTINGS = {
+    # The settings that UnitTesting's setup would otherwise create.
+    'auto_upgrade': False,
+    'ignore_vcs_packages': True,
+    'remove_orphaned': False,
+    'submit_usage': False,
+    # Stopgap: the certificate of packagecontrol.io expired on 2026-12-21, so Package Control can't install packages
+    # from its default channel. Remove configure_package_control once the certificate is renewed, see
+    # https://github.com/sublimehq/package_control/issues/1814. The first channel is also a default one and has the
+    # libraries. The second one has the packages, and replaces https://packagecontrol.io/channel_v3.json.
+    'channels': [
+        'https://packagecontrol.github.io/channel/channel_v4.json',
+        'https://packagecontrol.github.io/thecrawl/channel.json',
+    ],
+}
 
 
 def error(message: str) -> NoReturn:
@@ -59,6 +75,22 @@ def export_package(package_path: str, dest: Path) -> str:
     # UnitTesting's setup only copies a package directory that contains .git, and removes it from the copy.
     subprocess.run([git_path, 'init', '--quiet', str(dest)], check=True)
     return str(dest)
+
+
+def sublime_packages_path() -> Path:
+    """Return the directory that UnitTesting's setup uses as SUBLIME_TEXT_PACKAGES, which isn't set yet."""
+    if sys.platform == 'win32':
+        return Path('C:/st/Data/Packages')
+    if sys.platform == 'darwin':
+        return Path.home() / 'Library' / 'Application Support' / 'Sublime Text' / 'Packages'
+    return Path.home() / '.config' / 'sublime-text' / 'Packages'
+
+
+def configure_package_control() -> None:
+    """Create Package Control's settings, which UnitTesting's setup only does if they don't exist."""
+    settings = sublime_packages_path() / 'User' / 'Package Control.sublime-settings'
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps(PACKAGE_CONTROL_SETTINGS, indent=4), encoding='utf-8')
 
 
 def main() -> None:
@@ -110,6 +142,8 @@ def main() -> None:
     # Install the package from its committed files without the ones marked export-ignore, like Package Control would.
     if install_package:
         package_path = export_package(package_path, temp_dir / 'lsp-smoke-package' / (package or 'package'))
+
+    configure_package_control()
 
     with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
         output.write(f'package={package}\nlsp-package={lsp_package}\npackage-path={package_path}\n')
